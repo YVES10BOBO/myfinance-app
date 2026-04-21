@@ -4,8 +4,9 @@ import { useState } from "react"
 import { MoreHorizontal } from "lucide-react"
 import { useFinanceData } from "@/hooks/useFinanceData"
 import { generateId, formatCurrency } from "@/lib/utils"
-import { BUDGET_COLORS, type Pot } from "@/lib/types"
+import type { Pot } from "@/lib/types"
 import Modal from "@/components/ui/Modal"
+import ThemeDropdown from "@/components/ui/ThemeDropdown"
 
 export default function PotsPage() {
   const { data, addPot, updatePot, deletePot } = useFinanceData()
@@ -17,13 +18,16 @@ export default function PotsPage() {
   const [moneyAmount, setMoneyAmount] = useState("")
   const [moneyError, setMoneyError] = useState("")
 
-  const [form, setForm] = useState({ name: "", target: "", color: BUDGET_COLORS[2] })
+  const [form, setForm] = useState({ name: "", target: "", color: "" })
   const [errors, setErrors] = useState<Record<string, string>>({})
+
+  const usedColors = data.pots.map((p) => p.color)
 
   function validateForm() {
     const errs: Record<string, string> = {}
     if (!form.name.trim()) errs.name = "Name is required"
     if (!form.target || isNaN(Number(form.target)) || Number(form.target) <= 0) errs.target = "Enter a valid target"
+    if (!form.color) errs.color = "Select a theme"
     return errs
   }
 
@@ -32,7 +36,7 @@ export default function PotsPage() {
     const errs = validateForm()
     if (Object.keys(errs).length) { setErrors(errs); return }
     addPot({ id: generateId(), name: form.name.trim(), target: Number(form.target), total: 0, color: form.color })
-    setForm({ name: "", target: "", color: BUDGET_COLORS[2] })
+    setForm({ name: "", target: "", color: "" })
     setErrors({})
     setShowAdd(false)
   }
@@ -81,7 +85,7 @@ export default function PotsPage() {
       <div className="flex items-center justify-between mb-8">
         <h1 className="text-3xl font-bold text-[#201F24]">Pots</h1>
         <button
-          onClick={() => { setForm({ name: "", target: "", color: BUDGET_COLORS[2] }); setShowAdd(true) }}
+          onClick={() => { setForm({ name: "", target: "", color: "" }); setErrors({}); setShowAdd(true) }}
           className="bg-[#201F24] text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-[#333] transition-colors"
         >
           +Add New Pot
@@ -125,9 +129,11 @@ export default function PotsPage() {
                   <p className="text-sm text-[#696868]">Target of {formatCurrency(p.target)}</p>
                 </div>
 
-                {/* Progress */}
-                <div className="h-2 bg-[#F2EDEB] rounded-full mb-1">
-                  <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: p.color }} />
+                <div className="h-2 bg-[#F2EDEB] rounded-full mb-1 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-700 ease-out"
+                    style={{ width: `${pct}%`, backgroundColor: p.color }}
+                  />
                 </div>
                 <p className="text-xs text-[#696868] text-right mb-5">{pct.toFixed(1)}%</p>
 
@@ -154,9 +160,17 @@ export default function PotsPage() {
       {/* Add Pot Modal */}
       {showAdd && (
         <Modal title="Add New Pot" onClose={() => setShowAdd(false)}>
+          <p className="text-sm text-[#696868] -mt-3 mb-5">
+            Choose a pot name and set a savings target. Track your progress towards your goal.
+          </p>
           <form onSubmit={handleAdd} className="flex flex-col gap-5">
-            <PotFormFields form={form} setForm={setForm} errors={errors} />
-            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold">Add Pot</button>
+            <PotFormFields
+              form={form} setForm={setForm} errors={errors}
+              usedColors={usedColors}
+            />
+            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold hover:bg-[#333] transition-colors">
+              Submit
+            </button>
           </form>
         </Modal>
       )}
@@ -164,53 +178,75 @@ export default function PotsPage() {
       {/* Edit Pot Modal */}
       {editPot && (
         <Modal title="Edit Pot" onClose={() => setEditPot(null)}>
+          <p className="text-sm text-[#696868] -mt-3 mb-5">
+            Update your pot name, target amount, or theme color.
+          </p>
           <form onSubmit={handleEdit} className="flex flex-col gap-5">
-            <PotFormFields form={form} setForm={setForm} errors={errors} />
-            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold">Save Changes</button>
+            <PotFormFields
+              form={form} setForm={setForm} errors={errors}
+              usedColors={usedColors.filter((c) => c !== editPot.color)}
+            />
+            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold hover:bg-[#333] transition-colors">
+              Save Changes
+            </button>
           </form>
         </Modal>
       )}
 
       {/* Deposit Modal */}
       {depositPot && (
-        <Modal title={`Add to '${depositPot.name}'`} onClose={() => setDepositPot(null)}>
+        <Modal title={`Add to "${depositPot.name}"`} onClose={() => setDepositPot(null)}>
+          <p className="text-sm text-[#696868] -mt-3 mb-5">
+            Add money to your pot to keep it separate from your main balance. As soon as you add this money, it will be deducted from your current balance.
+          </p>
           <form onSubmit={handleDeposit} className="flex flex-col gap-5">
-            <p className="text-sm text-[#696868]">
-              Current balance: <strong>{formatCurrency(depositPot.total)}</strong>
-            </p>
+            <PotMoneyPreview
+              pot={depositPot}
+              amount={moneyAmount}
+              mode="deposit"
+            />
             <div>
               <label className="text-sm font-medium text-[#201F24] block mb-1.5">Amount to Add</label>
               <input
-                type="number" min="0.01" step="0.01" placeholder="e.g. $500"
+                type="number" min="0.01" step="0.01"
                 value={moneyAmount}
-                onChange={(e) => setMoneyAmount(e.target.value)}
+                onChange={(e) => { setMoneyAmount(e.target.value); setMoneyError("") }}
                 className="w-full border border-[#98908B] rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#201F24]"
               />
               {moneyError && <p className="text-xs text-[#C94736] mt-1">{moneyError}</p>}
             </div>
-            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold">Confirm Addition</button>
+            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold hover:bg-[#333] transition-colors">
+              Confirm Addition
+            </button>
           </form>
         </Modal>
       )}
 
       {/* Withdraw Modal */}
       {withdrawPot && (
-        <Modal title={`Withdraw from '${withdrawPot.name}'`} onClose={() => setWithdrawPot(null)}>
+        <Modal title={`Withdraw from "${withdrawPot.name}"`} onClose={() => setWithdrawPot(null)}>
+          <p className="text-sm text-[#696868] -mt-3 mb-5">
+            Withdraw from your pot to put money back in your main balance. This will reduce the amount you have in this pot.
+          </p>
           <form onSubmit={handleWithdraw} className="flex flex-col gap-5">
-            <p className="text-sm text-[#696868]">
-              Current balance: <strong>{formatCurrency(withdrawPot.total)}</strong>
-            </p>
+            <PotMoneyPreview
+              pot={withdrawPot}
+              amount={moneyAmount}
+              mode="withdraw"
+            />
             <div>
               <label className="text-sm font-medium text-[#201F24] block mb-1.5">Amount to Withdraw</label>
               <input
-                type="number" min="0.01" step="0.01" placeholder="e.g. $200"
+                type="number" min="0.01" step="0.01"
                 value={moneyAmount}
-                onChange={(e) => setMoneyAmount(e.target.value)}
+                onChange={(e) => { setMoneyAmount(e.target.value); setMoneyError("") }}
                 className="w-full border border-[#98908B] rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#201F24]"
               />
               {moneyError && <p className="text-xs text-[#C94736] mt-1">{moneyError}</p>}
             </div>
-            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold">Confirm Withdrawal</button>
+            <button type="submit" className="w-full bg-[#201F24] text-white py-3.5 rounded-lg font-semibold hover:bg-[#333] transition-colors">
+              Confirm Withdrawal
+            </button>
           </form>
         </Modal>
       )}
@@ -218,47 +254,92 @@ export default function PotsPage() {
   )
 }
 
+function PotMoneyPreview({
+  pot,
+  amount,
+  mode,
+}: {
+  pot: Pot
+  amount: string
+  mode: "deposit" | "withdraw"
+}) {
+  const parsed = parseFloat(amount) || 0
+  const newTotal = mode === "deposit"
+    ? pot.total + parsed
+    : Math.max(0, pot.total - parsed)
+  const pct = pot.target > 0 ? Math.min(100, (newTotal / pot.target) * 100) : 0
+  const isOver = pct >= 100
+
+  return (
+    <div className="mb-1">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-sm text-[#696868]">New Amount</span>
+        <span className="text-2xl font-bold text-[#201F24]">{formatCurrency(newTotal)}</span>
+      </div>
+      <div className="h-2 bg-[#F2EDEB] rounded-full overflow-hidden mb-2">
+        <div
+          className="h-full rounded-full transition-all duration-300 ease-out"
+          style={{ width: `${pct}%`, backgroundColor: pot.color }}
+        />
+      </div>
+      <div className="flex items-center justify-between">
+        <span
+          className="text-xs font-semibold"
+          style={{ color: isOver ? "#C94736" : pot.color }}
+        >
+          {pct.toFixed(2)}%
+        </span>
+        <span className="text-xs text-[#696868]">Target of {pot.target.toLocaleString()}</span>
+      </div>
+    </div>
+  )
+}
+
 function PotFormFields({
-  form, setForm, errors,
+  form, setForm, errors, usedColors,
 }: {
   form: { name: string; target: string; color: string }
   setForm: (f: { name: string; target: string; color: string }) => void
   errors: Record<string, string>
+  usedColors: string[]
 }) {
   return (
     <>
       <div>
         <label className="text-sm font-medium text-[#201F24] block mb-1.5">Pot Name</label>
         <input
-          type="text" maxLength={30} placeholder="e.g. Vacation Fund"
+          type="text" maxLength={30} placeholder="e.g. Rainy Days"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
-          className="w-full border border-[#98908B] rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#201F24]"
+          className={`w-full border rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#201F24] ${errors.name ? "border-[#C94736]" : "border-[#98908B]"}`}
         />
-        {errors.name && <p className="text-xs text-[#C94736] mt-1">{errors.name}</p>}
+        <div className="flex justify-between mt-1">
+          {errors.name && <p className="text-xs text-[#C94736]">{errors.name}</p>}
+          <p className="text-xs text-[#696868] ml-auto">{30 - form.name.length} characters left</p>
+        </div>
       </div>
       <div>
         <label className="text-sm font-medium text-[#201F24] block mb-1.5">Target Amount</label>
-        <input
-          type="number" min="1" step="0.01" placeholder="e.g. $2000"
-          value={form.target}
-          onChange={(e) => setForm({ ...form, target: e.target.value })}
-          className="w-full border border-[#98908B] rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#201F24]"
-        />
+        <div className={`flex items-center border rounded-lg px-4 py-3 text-sm focus-within:border-[#201F24] ${errors.target ? "border-[#C94736]" : "border-[#98908B]"}`}>
+          <span className="text-[#98908B] mr-2">$</span>
+          <input
+            type="number" min="1" step="0.01" placeholder="e.g. 2000"
+            value={form.target}
+            onChange={(e) => setForm({ ...form, target: e.target.value })}
+            className="flex-1 focus:outline-none text-sm"
+          />
+        </div>
         {errors.target && <p className="text-xs text-[#C94736] mt-1">{errors.target}</p>}
       </div>
       <div>
-        <label className="text-sm font-medium text-[#201F24] block mb-1.5">Color Tag</label>
-        <div className="flex flex-wrap gap-2">
-          {BUDGET_COLORS.map((c) => (
-            <button
-              key={c} type="button"
-              onClick={() => setForm({ ...form, color: c })}
-              className={`w-7 h-7 rounded-full border-2 transition-all ${form.color === c ? "border-[#201F24] scale-110" : "border-transparent"}`}
-              style={{ backgroundColor: c }}
-            />
-          ))}
-        </div>
+        <label className="text-sm font-medium text-[#201F24] block mb-1.5">Theme</label>
+        <ThemeDropdown
+          value={form.color}
+          onChange={(hex) => setForm({ ...form, color: hex })}
+          usedColors={usedColors}
+          error={errors.color}
+          openUpward={true}
+        />
       </div>
     </>
   )
